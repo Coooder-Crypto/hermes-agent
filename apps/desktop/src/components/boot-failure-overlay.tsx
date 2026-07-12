@@ -1,5 +1,5 @@
 import { useStore } from '@nanostores/react'
-import { useEffect, useState } from 'react'
+import { type ComponentProps, type ReactNode, useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { ErrorIcon } from '@/components/ui/error-state'
@@ -12,7 +12,7 @@ import { notify, notifyError } from '@/store/notifications'
 import { $desktopOnboarding } from '@/store/onboarding'
 
 import type { RemoteReauth } from './boot-failure-reauth'
-import { deriveProviderShape, isRemoteReauthFailure, signInLabel } from './boot-failure-reauth'
+import { deriveProviderShape, isRemoteConfig, isRemoteReauthFailure, signInLabel } from './boot-failure-reauth'
 
 type BusyAction = 'local' | 'repair' | 'retry' | 'signin' | null
 
@@ -43,6 +43,9 @@ export function BootFailureOverlay({ onOpenConnectionSettings, settingsOpen = fa
   const [logs, setLogs] = useState<string[]>([])
   const [showLogs, setShowLogs] = useState(false)
   const [remoteReauth, setRemoteReauth] = useState<RemoteReauth | null>(null)
+  // A remote/cloud backend that failed to boot is fixable from gateway settings,
+  // so the escape hatch earns emphasis (local failures keep it as a quiet ghost).
+  const [remoteFailure, setRemoteFailure] = useState(false)
 
   // Step aside while Settings is open so a trapped remote user can actually
   // edit the gateway URL / token / sign in — the overlay's z-1400 otherwise
@@ -70,6 +73,7 @@ export function BootFailureOverlay({ onOpenConnectionSettings, settingsOpen = fa
   useEffect(() => {
     if (!visible) {
       setRemoteReauth(null)
+      setRemoteFailure(false)
 
       return
     }
@@ -91,7 +95,13 @@ export function BootFailureOverlay({ onOpenConnectionSettings, settingsOpen = fa
         return
       }
 
-      if (cancelled || !isRemoteReauthFailure(config)) {
+      if (cancelled) {
+        return
+      }
+
+      setRemoteFailure(isRemoteConfig(config))
+
+      if (!isRemoteReauthFailure(config)) {
         return
       }
 
@@ -183,6 +193,64 @@ export function BootFailureOverlay({ onOpenConnectionSettings, settingsOpen = fa
     withProvider: copy.signInWithProvider
   })
 
+  // Recovery actions are shaped by the failure kind so the leading (primary)
+  // button is the one that actually fixes it: Sign in for a lapsed remote
+  // session, Connection settings for any other remote failure (local Retry /
+  // Repair can't revive a dead remote — Repair is dropped there), Retry for a
+  // local backend. Open logs is always appended.
+  type RecoveryVariant = ComponentProps<typeof Button>['variant']
+  interface RecoveryAction {
+    key: string
+    label: string
+    onClick: () => void
+    icon?: ReactNode
+    variant?: RecoveryVariant
+    busy?: Exclude<BusyAction, null>
+  }
+
+  const settingsAction: RecoveryAction | null = onOpenConnectionSettings
+    ? { key: 'settings', label: copy.connectionSettings, onClick: onOpenConnectionSettings, icon: <SlidersHorizontal /> }
+    : null
+
+  const retryAction: RecoveryAction = {
+    key: 'retry',
+    label: copy.retry,
+    onClick: () => void retry(),
+    icon: <RefreshCw />,
+    busy: 'retry'
+  }
+
+  const localAction: RecoveryAction = {
+    key: 'local',
+    label: copy.useLocalGateway,
+    onClick: () => void switchToLocalGateway(),
+    variant: 'secondary',
+    busy: 'local'
+  }
+
+  let actions: RecoveryAction[]
+  let hint: string
+
+  if (remoteReauth) {
+    actions = [
+      { key: 'signin', label, onClick: () => void signInRemote(), icon: <LogIn />, busy: 'signin' },
+      localAction,
+      ...(settingsAction ? [{ ...settingsAction, variant: 'secondary' as const }] : [])
+    ]
+    hint = copy.remoteSignInHint
+  } else if (remoteFailure && settingsAction) {
+    actions = [settingsAction, { ...retryAction, variant: 'secondary' }, localAction]
+    hint = copy.remoteFailureHint
+  } else {
+    actions = [
+      retryAction,
+      { key: 'repair', label: copy.repairInstall, onClick: () => void repair(), icon: <Wrench />, variant: 'secondary', busy: 'repair' },
+      localAction,
+      ...(settingsAction ? [{ ...settingsAction, variant: 'ghost' as const }] : [])
+    ]
+    hint = copy.repairHint
+  }
+
   return (
     <div className="fixed inset-0 z-[1400] flex items-center justify-center bg-(--ui-chat-surface-background) p-6">
       <div className="w-full max-w-[40rem] overflow-hidden rounded-xl border border-(--stroke-nous) bg-(--ui-chat-bubble-background) shadow-nous">
@@ -205,39 +273,18 @@ export function BootFailureOverlay({ onOpenConnectionSettings, settingsOpen = fa
 
           <div className="grid gap-2">
             <div className="flex flex-wrap gap-2">
-              {remoteReauth ? (
-                <Button disabled={Boolean(busy)} onClick={() => void signInRemote()}>
-                  {busy === 'signin' ? <Loader2 className="animate-spin" /> : <LogIn />}
-                  {label}
+              {actions.map(action => (
+                <Button disabled={Boolean(busy)} key={action.key} onClick={action.onClick} variant={action.variant}>
+                  {action.busy && busy === action.busy ? <Loader2 className="animate-spin" /> : action.icon}
+                  {action.label}
                 </Button>
-              ) : (
-                <Button disabled={Boolean(busy)} onClick={() => void retry()}>
-                  {busy === 'retry' ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                  {copy.retry}
-                </Button>
-              )}
-              {!remoteReauth ? (
-                <Button disabled={Boolean(busy)} onClick={() => void repair()} variant="secondary">
-                  {busy === 'repair' ? <Loader2 className="animate-spin" /> : <Wrench />}
-                  {copy.repairInstall}
-                </Button>
-              ) : null}
-              <Button disabled={Boolean(busy)} onClick={() => void switchToLocalGateway()} variant="secondary">
-                {busy === 'local' ? <Loader2 className="animate-spin" /> : null}
-                {copy.useLocalGateway}
-              </Button>
-              {onOpenConnectionSettings ? (
-                <Button disabled={Boolean(busy)} onClick={onOpenConnectionSettings} variant="ghost">
-                  <SlidersHorizontal />
-                  {copy.connectionSettings}
-                </Button>
-              ) : null}
+              ))}
               <Button onClick={openLogs} variant="ghost">
                 <FileText />
                 {copy.openLogs}
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">{remoteReauth ? copy.remoteSignInHint : copy.repairHint}</p>
+            <p className="text-xs text-muted-foreground">{hint}</p>
           </div>
 
           {logs.length > 0 ? (

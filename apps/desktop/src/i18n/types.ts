@@ -137,6 +137,7 @@ export interface Translations {
       openLogs: string
       repairHint: string
       remoteSignInHint: string
+      remoteFailureHint: string
       hideRecentLogs: string
       showRecentLogs: string
       signedInTitle: string
