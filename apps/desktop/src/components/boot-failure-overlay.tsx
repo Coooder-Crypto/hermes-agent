@@ -6,7 +6,7 @@ import { ErrorIcon } from '@/components/ui/error-state'
 import { LogView } from '@/components/ui/log-view'
 import type { DesktopConnectionConfig } from '@/global'
 import { useI18n } from '@/i18n'
-import { FileText, Loader2, LogIn, RefreshCw, Wrench } from '@/lib/icons'
+import { FileText, Loader2, LogIn, RefreshCw, SlidersHorizontal, Wrench } from '@/lib/icons'
 import { $desktopBoot } from '@/store/boot'
 import { notify, notifyError } from '@/store/notifications'
 import { $desktopOnboarding } from '@/store/onboarding'
@@ -23,11 +23,19 @@ type BusyAction = 'local' | 'repair' | 'retry' | 'signin' | null
 // re-establish the remote session. The detection + copy helpers live in
 // ./boot-failure-reauth so they're unit-testable without a React render.
 
+interface BootFailureOverlayProps {
+  /** Route to Settings → Gateway so a remote user can repair the URL / enter a
+   *  token / sign in. Omitted in bare (router-free) renders. */
+  onOpenConnectionSettings?: () => void
+  /** Settings is open on top; step aside so its controls are reachable. */
+  settingsOpen?: boolean
+}
+
 // Recovery surface for a hard boot failure (gateway never came up, backend
 // exited during startup, bootstrap latched, …). Without this the app shell
 // renders dead — "gateway offline", no composer, only a toast — with no way
 // to retry, repair the install, switch the gateway, or find the logs.
-export function BootFailureOverlay() {
+export function BootFailureOverlay({ onOpenConnectionSettings, settingsOpen = false }: BootFailureOverlayProps = {}) {
   const boot = useStore($desktopBoot)
   const onboarding = useStore($desktopOnboarding)
   const { t } = useI18n()
@@ -36,7 +44,10 @@ export function BootFailureOverlay() {
   const [showLogs, setShowLogs] = useState(false)
   const [remoteReauth, setRemoteReauth] = useState<RemoteReauth | null>(null)
 
-  const visible = Boolean(boot.error) && !boot.running
+  // Step aside while Settings is open so a trapped remote user can actually
+  // edit the gateway URL / token / sign in — the overlay's z-1400 otherwise
+  // paints over Settings and the failure persists (#62022-adjacent remote trap).
+  const visible = Boolean(boot.error) && !boot.running && !settingsOpen
   // While first-run onboarding owns the picker/flow we let it surface its own
   // progress; the recovery overlay is for hard failures, which it covers via a
   // higher z-index regardless of onboarding state.
@@ -215,6 +226,12 @@ export function BootFailureOverlay() {
                 {busy === 'local' ? <Loader2 className="animate-spin" /> : null}
                 {copy.useLocalGateway}
               </Button>
+              {onOpenConnectionSettings ? (
+                <Button disabled={Boolean(busy)} onClick={onOpenConnectionSettings} variant="ghost">
+                  <SlidersHorizontal />
+                  {copy.connectionSettings}
+                </Button>
+              ) : null}
               <Button onClick={openLogs} variant="ghost">
                 <FileText />
                 {copy.openLogs}

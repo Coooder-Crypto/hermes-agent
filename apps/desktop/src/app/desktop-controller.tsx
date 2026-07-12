@@ -1064,7 +1064,10 @@ export function DesktopController() {
       <ModelVisibilityOverlay gateway={gatewayRef.current || undefined} onOpenProviders={openProviderSettings} />
       <UpdatesOverlay />
       <GatewayConnectingOverlay />
-      <BootFailureOverlay />
+      <BootFailureOverlay
+        onOpenConnectionSettings={() => navigate(`${SETTINGS_ROUTE}?tab=gateway`)}
+        settingsOpen={settingsOpen}
+      />
       <CommandPalette />
       <PetGenerateOverlay />
       <SessionSwitcher />

@@ -133,6 +133,7 @@ export interface Translations {
       retry: string
       repairInstall: string
       useLocalGateway: string
+      connectionSettings: string
       openLogs: string
       repairHint: string
       remoteSignInHint: string
