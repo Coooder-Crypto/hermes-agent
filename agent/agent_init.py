@@ -941,6 +941,8 @@ def init_agent(
         agent._fallback_chain = [fallback_model]
     else:
         agent._fallback_chain = []
+    timeout_only_raw = os.getenv("HERMES_FALLBACK_TIMEOUT_ONLY", str(cfg_get("fallback_timeout_only", False)))
+    agent._fallback_timeout_only = str(timeout_only_raw).strip().lower() in {"1", "true", "yes", "on"}
     agent._fallback_index = 0
     agent._fallback_activated = getattr(agent, "_fallback_activated", False)
     # Legacy attribute kept for backward compat (tests, external callers)

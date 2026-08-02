@@ -7,6 +7,7 @@ advancement through multiple providers.
 
 from unittest.mock import MagicMock, patch
 
+from agent.error_classifier import FailoverReason
 from run_agent import AIAgent, _pool_may_recover_from_rate_limit
 
 
@@ -181,6 +182,61 @@ class TestFallbackChainAdvancement:
         ):
             assert agent._try_activate_fallback() is True
             assert mock_rpc.call_args.kwargs["explicit_api_key"] == "env-secret"
+
+
+class TestFallbackTimeoutOnly:
+    def test_default_config_disables_timeout_only_mode(self):
+        from hermes_cli.config import DEFAULT_CONFIG
+
+        assert DEFAULT_CONFIG["fallback_timeout_only"] is False
+
+    def test_environment_enables_timeout_only_mode(self):
+        with patch.dict(
+            "os.environ", {"HERMES_FALLBACK_TIMEOUT_ONLY": "true"}, clear=False
+        ):
+            agent = _make_agent(
+                fallback_model={"provider": "openai", "model": "gpt-4o"}
+            )
+
+        assert agent._fallback_timeout_only is True
+
+    def test_suppresses_non_timeout_failure(self):
+        agent = _make_agent(
+            fallback_model={"provider": "openai", "model": "gpt-4o"}
+        )
+        agent._fallback_timeout_only = True
+
+        assert agent._try_activate_fallback(reason=FailoverReason.rate_limit) is False
+        assert agent._fallback_index == 0
+
+    def test_allows_timeout_failure(self):
+        agent = _make_agent(
+            fallback_model={"provider": "openai", "model": "gpt-4o"}
+        )
+        agent._fallback_timeout_only = True
+
+        with patch(
+            "agent.auxiliary_client.resolve_provider_client",
+            return_value=(_mock_client(), "gpt-4o"),
+        ):
+            assert agent._try_activate_fallback(reason=FailoverReason.timeout) is True
+
+    def test_preserves_timeout_reason_while_skipping_invalid_entry(self):
+        agent = _make_agent(
+            fallback_model=[
+                {"provider": "broken", "model": "nope"},
+                {"provider": "openai", "model": "gpt-4o"},
+            ]
+        )
+        agent._fallback_timeout_only = True
+
+        with patch("agent.auxiliary_client.resolve_provider_client") as mock_rpc:
+            mock_rpc.side_effect = [
+                (None, None),
+                (_mock_client(), "gpt-4o"),
+            ]
+            assert agent._try_activate_fallback(reason=FailoverReason.timeout) is True
+            assert agent._fallback_index == 2
 
 
 # ── Pool-rotation vs fallback gating (#11314) ────────────────────────────
